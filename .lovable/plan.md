@@ -184,7 +184,7 @@ BEGIN
   IF NOT public.is_admin(auth.uid()) THEN
     IF _user_id <> auth.uid() OR _visibility <> 'public_listing'
        OR split_part(_storage_path, '/', 1) <> auth.uid()::text
-       OR split_part(_storage_path, '/',茭2) <> 'public' THEN RETURN false; END IF;
+       OR split_part(_storage_path, '/', 2) <> 'public' THEN RETURN false; END IF;
   END IF;
   IF _property_id IS NULL THEN RETURN true; END IF;
   SELECT * INTO p FROM public.properties WHERE id = _property_id;
