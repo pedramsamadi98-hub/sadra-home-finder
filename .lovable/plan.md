@@ -284,7 +284,7 @@ RETURNS TABLE(
       SELECT path FROM unnest(p.photos) AS path
       WHERE NOT path = ANY(p.private_photos)
         AND EXISTS (
-          SELECT 1 FROM public.photo_visibility v颓废
+          SELECT 1 FROM public.photo_visibility v
           WHERE v.storage_path = path AND v.property_id = p.id
             AND v.visibility = 'public_listing'
         )
