@@ -144,7 +144,7 @@ BEGIN
     WHERE v.storage_path = ANY(COALESCE(_photos, '{}'::text[]) || COALESCE(_private_photos, '{}'::text[]))
       AND v.property_id IS NOT NULL AND v.property_id <> _property_id
   ) THEN RETURN false; END IF;
-  IF NOT public.is_admin(auth.uid()) AND EXISTS (
+  IF current_user <> 'service_role' AND NOT public.is_admin(auth.uid()) AND EXISTS (
     SELECT 1 FROM public.photo_visibility v
     WHERE v.storage_path = ANY(COALESCE(_photos, '{}'::text[]) || COALESCE(_private_photos, '{}'::text[]))
       AND v.property_id IS NULL
@@ -282,9 +282,21 @@ RETURNS TABLE(
     p.building_age, p.parking, p.elevator, p.storage, p.description,
     ARRAY(
       SELECT path FROM unnest(p.photos) AS path
-      WHERE public.photo_is_public_listing(path)
+      WHERE NOT path = ANY(p.private_photos)
+        AND EXISTS (
+          SELECT 1 FROM public.photo_visibility v颓废
+          WHERE v.storage_path = path AND v.property_id = p.id
+            AND v.visibility = 'public_listing'
+        )
     ) AS photos,
-    CASE WHEN public.photo_is_public_listing(p.cover_photo) THEN p.cover_photo ELSE NULL END,
+    CASE WHEN p.cover_photo IS NOT NULL
+      AND p.cover_photo = ANY(p.photos)
+      AND NOT p.cover_photo = ANY(p.private_photos)
+      AND EXISTS (
+        SELECT 1 FROM public.photo_visibility v
+        WHERE v.storage_path = p.cover_photo AND v.property_id = p.id
+          AND v.visibility = 'public_listing'
+      ) THEN p.cover_photo ELSE NULL END,
     p.created_at, p.updated_at
   FROM public.properties p
   WHERE public.can_view_shared(auth.uid())
@@ -490,6 +502,7 @@ COMMIT;
 - `src/components/PrivatePhotoSection.tsx` و `CoverSelector.tsx`: متن و قابلیت برای مالک یا ادمین، نه فقط ادمین؛ طبقه‌بندی نامعتبر fail-closed.
 - `src/routes/archive.tsx`: دسترسی مالک به آرشیو خودش با query مالک/ادمین؛ شمارش‌ها نباید از SELECT مستقیم بدون RLS برای همکار دیگر استفاده کنند.
 - `src/components/AppShell.tsx` و `src/routes/index.tsx`: نمایش «ثبت ملک» و «آرشیو» برای همکار؛ سایر بخش‌های ادمین بدون تغییر.
+- `src/components/PropertyCard.tsx`: برای همکار، قیمت فروش فقط از `price` و بدون برچسب داخلی «نیازمند استعلام»/قدمت فایل؛ برای ادمین رفتار فعلی حفظ شود.
 - `src/lib/batch-import.ts`: تطبیق با create جدید و sync metadata؛ مسیر OCR فقط ادمین باقی می‌ماند.
 - `src/lib/bulk-execute.functions.ts` و `src/lib/bulk-queue.ts`: حفظ admin guard و private_ocr؛ بررسی اینکه attach همیشه `property_id` و آرایه درست را با هم به‌روز کند.
 - `src/lib/shares.functions.ts`: استفاده از همان اعتبار public معتبر برای جلوگیری از امضای path یتیم/ناهماهنگ؛ رفتار token و payload عمومی حفظ شود.
