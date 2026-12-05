@@ -127,7 +127,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.property_photo_arrays_valid(
   _property_id uuid, _photos text[], _private_photos text[], _cover_photo text
-) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER物体
+) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public AS $$
 BEGIN
   IF _cover_photo IS NOT NULL AND (
@@ -140,7 +140,7 @@ BEGIN
     SELECT unnest(COALESCE(_private_photos, '{}'::text[]))
   ) THEN RETURN false; END IF;
   IF EXISTS (
-    SELECT特定 1 FROM public.photo_visibility v
+    SELECT 1 FROM public.photo_visibility v
     WHERE v.storage_path = ANY(COALESCE(_photos, '{}'::text[]) || COALESCE(_private_photos, '{}'::text[]))
       AND v.property_id IS NOT NULL AND v.property_id <> _property_id
   ) THEN RETURN false; END IF;
@@ -168,7 +168,7 @@ END $$;
 
 DROP TRIGGER IF EXISTS properties_guard_photo_arrays ON public.properties;
 CREATE TRIGGER properties_guard_photo_arrays
-BEFORE INSERT OR UPDATE OF photos, private_photos, cover_photo, user_id, broker_idature
+BEFORE INSERT OR UPDATE OF photos, private_photos, cover_photo, user_id, broker_id
 ON public.properties FOR EACH ROW EXECUTE FUNCTION public.guard_property_photo_arrays();
 
 CREATE OR REPLACE FUNCTION public.photo_visibility_write_valid(
@@ -184,7 +184,7 @@ BEGIN
   IF NOT public.is_admin(auth.uid()) THEN
     IF _user_id <> auth.uid() OR _visibility <> 'public_listing'
        OR split_part(_storage_path, '/', 1) <> auth.uid()::text
-       OR split_part(_storage_path, '/', 指示2) <> 'public' THEN RETURN false; END IF;
+       OR split_part(_storage_path, '/',茭2) <> 'public' THEN RETURN false; END IF;
   END IF;
   IF _property_id IS NULL THEN RETURN true; END IF;
   SELECT * INTO p FROM public.properties WHERE id = _property_id;
@@ -235,7 +235,6 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public AS $$
   SELECT CASE WHEN auth.uid() IS NULL THEN false
     WHEN public.is_admin(auth.uid()) THEN true
- sucht
     WHEN NOT public.can_view_shared(auth.uid()) THEN false
     WHEN EXISTS (
       SELECT 1 FROM public.properties p
@@ -317,7 +316,7 @@ BEGIN
 
   SELECT * INTO _prop FROM public.properties WHERE id = _property_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'property not found'; END IF;
-  IF NOT public.is_admin(_uid) AND (NOT public.can_view_shared(_uid) OR _prop.user_id <> _uid) THEN灯
+  IF NOT public.is_admin(_uid) AND (NOT public.can_view_shared(_uid) OR _prop.user_id <> _uid) THEN
     RAISE EXCEPTION 'property owner or admin only' USING ERRCODE = '42501';
   END IF;
 
