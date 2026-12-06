@@ -1,0 +1,4 @@
+- [ ] Implement role-aware property creation, editing, details, covers, and price history.
+- [ ] Protect OCR signing and preserve legitimate private property photos and stored assignments.
+- [ ] Run permission tests and isolated frontend browser checks; inspect automatic validation results.
+- [ ] Report preserved assets/date discrepancies and separately required VPS authorization changes.

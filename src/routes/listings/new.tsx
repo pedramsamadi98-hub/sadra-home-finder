@@ -3,7 +3,8 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { AdminOnly } from "@/components/AdminOnly";
+import { AuthGate } from "@/components/AuthGate";
+import { useRole } from "@/lib/roles";
 import { PropertyForm } from "@/components/PropertyForm";
 import { createProperty, emptyProperty, type PropertyInput } from "@/lib/properties";
 
@@ -30,12 +31,13 @@ export const Route = createFileRoute("/listings/new")({
 
 function NewRoute() {
   const { broker } = Route.useSearch();
-  return <AdminOnly>{(userId) => <NewProperty userId={userId} brokerId={broker ?? null} />}</AdminOnly>;
+  return <AuthGate>{(userId) => <NewProperty userId={userId} brokerId={broker ?? null} />}</AuthGate>;
 }
 
 function NewProperty({ userId, brokerId }: { userId: string; brokerId: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { isAdmin, isCollaborator, loading } = useRole();
 
   const mutation = useMutation({
     mutationFn: (input: PropertyInput) => createProperty(input, userId),
@@ -47,14 +49,17 @@ function NewProperty({ userId, brokerId }: { userId: string; brokerId: string | 
     onError: () => toast.error("ثبت ملک ناموفق بود"),
   });
 
+  if (loading) return <AppShell title="ثبت ملک جدید"><p>در حال بررسی دسترسی…</p></AppShell>;
+  if (!isAdmin && !isCollaborator) return <AppShell title="ثبت ملک جدید"><p role="alert">دسترسی مجاز نیست</p></AppShell>;
   return (
     <AppShell title="ثبت ملک جدید" subtitle="اطلاعات فایل را کامل کنید">
       <PropertyForm
-        initial={brokerId ? { ...emptyProperty, broker_id: brokerId } : emptyProperty}
+        isAdmin={isAdmin}
+        initial={isAdmin && brokerId ? { ...emptyProperty, broker_id: brokerId } : emptyProperty}
         userId={userId}
         submitLabel="ثبت ملک"
         submitting={mutation.isPending}
-        matchExisting
+        matchExisting={isAdmin}
         onSubmit={(input) => mutation.mutate(input)}
       />
     </AppShell>

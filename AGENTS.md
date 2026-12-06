@@ -8,3 +8,6 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep property UI authorization in browser-safe property-access helpers and recheck authenticated ownership before mutations; these checks supplement, never replace, separately reviewed VPS database authorization.
+- Treat private_property metadata as distinct from private_ocr and deny unclassified collaborator private photos; storage signing must preserve path-to-URL alignment and use session-scoped caches to prevent cross-account photo leakage.

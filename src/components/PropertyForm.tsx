@@ -18,6 +18,7 @@ import { faPrice, parseNumber } from "@/lib/fa";
 import { categoryOfZone, detectLand, zonesFor } from "@/lib/land";
 import { findOcrCandidates, formToOcrResult, type OcrCandidate } from "@/lib/ocr-match";
 import { extractPropertyFromImage, type OcrResult } from "@/lib/ocr.functions";
+import { useRole } from "@/lib/roles";
 import { PROPERTY_TYPE_ICONS } from "@/lib/property-type-icons";
 import {
   ALL_PROPERTY_TYPE_LABELS,
@@ -142,15 +143,20 @@ export function PropertyForm({
   onSubmit,
   submitting,
   matchExisting = false,
+  isAdmin: adminPermission,
 }: {
   initial: PropertyInput;
   userId: string;
   submitLabel: string;
   onSubmit: (input: PropertyInput) => void;
   submitting: boolean;
+  isAdmin: boolean;
   /** On the «ثبت ملک» form: offer to link a reading to an existing file. */
   matchExisting?: boolean;
 }) {
+  const role = useRole();
+  const isAdmin = adminPermission && role.isAdmin;
+  const allowed = !role.loading && (role.isAdmin || role.isCollaborator);
   const [form, setForm] = useState<PropertyInput>(initial);
   const [uploading, setUploading] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -167,7 +173,7 @@ export function PropertyForm({
   const runOcr = useServerFn(extractPropertyFromImage);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: brokers } = useQuery({ queryKey: ["brokers"], queryFn: fetchBrokers });
+  const { data: brokers } = useQuery({ queryKey: ["brokers"], queryFn: fetchBrokers, enabled: isAdmin });
   const { data: photoUrls } = usePhotoUrls(form.photos);
   const { data: privateUrls } = usePhotoUrls(form.private_photos);
 
@@ -175,12 +181,12 @@ export function PropertyForm({
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  async function handleFiles(files: FileList | null) {
-    if (!files?.length) return;
+  async function handleFiles(files: FileList | null, privatePhoto = false) {
+    if (!allowed || !files?.length) return;
     setUploading(true);
     try {
-      const paths = await uploadPhotos(Array.from(files), userId, "public_listing");
-      setForm((prev) => ({ ...prev, photos: [...prev.photos, ...paths] }));
+      const paths = await uploadPhotos(Array.from(files), userId, privatePhoto ? "private_property" : "public_listing");
+      setForm((prev) => privatePhoto ? ({ ...prev, private_photos: [...prev.private_photos, ...paths] }) : ({ ...prev, photos: [...prev.photos, ...paths] }));
       toast.success("عکس‌ها بارگذاری شد");
     } catch {
       toast.error("بارگذاری عکس ناموفق بود");
@@ -190,6 +196,7 @@ export function PropertyForm({
   }
 
   async function handleOcrFile(files: FileList | null) {
+    if (!isAdmin) return;
     const file = files?.[0];
     if (!file) return;
     setScanning(true);
@@ -247,6 +254,7 @@ export function PropertyForm({
   }
 
   function applyOcr(patch: Partial<PropertyInput>) {
+    if (!isAdmin) return;
     let applied = 0;
     setForm((prev) => {
       const next = { ...prev };
@@ -271,6 +279,7 @@ export function PropertyForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!allowed) return;
     if (!form.title.trim()) {
       toast.error("عنوان ملک را وارد کنید");
       return;
@@ -282,7 +291,7 @@ export function PropertyForm({
     // A reading may belong to an existing file. Matching runs on the REVIEWED
     // values, right before the new file would be inserted. Nothing is merged
     // automatically — the user links, creates a new file, or cancels.
-    if (matchExisting && scanned && !matchDone) {
+    if (isAdmin && matchExisting && scanned && !matchDone) {
       setMatching(true);
       try {
         const merged = formToOcrResult(form, ocrResult);
@@ -299,7 +308,7 @@ export function PropertyForm({
         setMatching(false);
       }
     }
-    onSubmit(form);
+    onSubmit(isAdmin ? form : { ...form, broker_id: initial.broker_id });
   }
 
   const isRent = form.transaction_type === "rent" || form.transaction_type === "mortgage";
@@ -431,7 +440,7 @@ export function PropertyForm({
           <Label className="text-xs">وضعیت</Label>
           <Chips<PropertyStatus>
             value={form.status}
-            options={STATUS_LABELS}
+            options={isAdmin ? STATUS_LABELS : { active: STATUS_LABELS.active, sold: STATUS_LABELS.sold, rented: STATUS_LABELS.rented } as Record<PropertyStatus, string>}
             onChange={(next) => set("status", next)}
           />
         </div>
@@ -736,7 +745,7 @@ export function PropertyForm({
 
 
       <Section title="تصاویر ملک">
-        <label
+        {isAdmin ? <><label
           className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary/10 py-3.5 text-sm font-bold text-primary ${
             scanning ? "pointer-events-none opacity-70" : ""
           }`}
@@ -762,7 +771,7 @@ export function PropertyForm({
           عکس برگه یا فایل ملکی (دست‌نویس یا تایپی) را انتخاب کنید؛ اطلاعات خوانده‌شده را
           قبل از درج در فرم بازبینی می‌کنید. این عکس به‌عنوان «تصویر خصوصی / OCR» ذخیره
           می‌شود و فقط برای مدیر قابل مشاهده است.
-        </p>
+        </p></> : null}
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border py-6 text-sm text-muted-foreground">
           {uploading ? (
             <Loader2 className="size-4 animate-spin" />
@@ -777,6 +786,11 @@ export function PropertyForm({
             className="hidden"
             onChange={(event) => handleFiles(event.target.files)}
           />
+        </label>
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border py-4 text-sm text-muted-foreground">
+          <ImagePlus className="size-4" /> افزودن عکس خصوصی ملک
+          <input type="file" accept="image/*" multiple className="hidden" disabled={uploading}
+            onChange={(event) => { void handleFiles(event.target.files, true); event.target.value = ""; }} />
         </label>
         {form.photos.length ? (
           <div className="grid grid-cols-3 gap-2">
@@ -811,7 +825,7 @@ export function PropertyForm({
         {form.private_photos.length ? (
           <div className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3">
             <p className="text-xs font-bold text-destructive">
-              تصاویر خصوصی / OCR — فقط مدیر
+              {isAdmin ? "تصاویر خصوصی / OCR — فقط مدیر" : "عکس‌های خصوصی ملک"}
             </p>
             <div className="grid grid-cols-3 gap-2">
               {form.private_photos.map((path, index) => (
@@ -848,7 +862,7 @@ export function PropertyForm({
         ) : null}
       </Section>
 
-      <Section title="دلال / منبع فایل">
+      {isAdmin ? <Section title="دلال / منبع فایل">
         <div className="space-y-1.5">
           <Label className="text-xs">این فایل از طرف کدام دلال است؟</Label>
           <select
@@ -868,7 +882,7 @@ export function PropertyForm({
             دلال‌ها را از بخش «دلال‌ها» اضافه کنید.
           </p>
         </div>
-      </Section>
+      </Section> : null}
 
       <Section title="مالک و توضیحات">
         <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
@@ -908,7 +922,7 @@ export function PropertyForm({
         </div>
       </Section>
 
-      <Button type="submit" disabled={submitting || matching} className="h-12 w-full text-base">
+      <Button type="submit" disabled={!allowed || submitting || matching || uploading || scanning} className="h-12 w-full text-base">
         {submitting || matching ? (
           <Loader2 className="size-4 animate-spin" />
         ) : (
@@ -916,7 +930,7 @@ export function PropertyForm({
         )}
       </Button>
 
-      <OcrMatchDialog
+      {isAdmin ? <><OcrMatchDialog
         open={matchOpen}
         result={matchResult ?? ocrResult}
         candidates={candidates}
@@ -930,7 +944,7 @@ export function PropertyForm({
         onCreateNew={() => {
           // «ثبت به‌عنوان فایل جدید» — continue the normal create flow.
           setMatchDone(true);
-          onSubmit(form);
+          onSubmit(isAdmin ? form : { ...form, broker_id: initial.broker_id });
         }}
       />
 
@@ -939,7 +953,7 @@ export function PropertyForm({
         result={ocrResult}
         onOpenChange={setOcrOpen}
         onConfirm={applyOcr}
-      />
+      /></> : null}
     </form>
   );
 }

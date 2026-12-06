@@ -4,11 +4,13 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { AdminOnly } from "@/components/AdminOnly";
+import { AuthGate } from "@/components/AuthGate";
+import { useRole } from "@/lib/roles";
+import { canManageProperty } from "@/lib/property-access";
 import { PropertyForm } from "@/components/PropertyForm";
 import { fetchBrokers } from "@/lib/brokers";
 import { faDate } from "@/lib/fa";
-import { fetchProperty, updateProperty, type Property, type PropertyInput } from "@/lib/properties";
+import { fetchProperty, fetchPropertyFor, updateProperty, type Property, type PropertyInput } from "@/lib/properties";
 
 const clean = (v: string | null | undefined) => (v ?? "").trim();
 
@@ -67,7 +69,7 @@ export const Route = createFileRoute("/listings/$id_/edit")({
 });
 
 function EditRoute() {
-  return <AdminOnly>{(userId) => <EditProperty userId={userId} />}</AdminOnly>;
+  return <AuthGate>{(userId) => <EditProperty userId={userId} />}</AuthGate>;
 }
 
 function EditProperty({ userId }: { userId: string }) {
@@ -75,20 +77,24 @@ function EditProperty({ userId }: { userId: string }) {
   const { broker } = Route.useSearch();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { isAdmin, isCollaborator, loading: roleLoading } = useRole();
 
-  const { data: property, isLoading } = useQuery({
-    queryKey: ["property", id],
-    queryFn: () => fetchProperty(id),
+  const { data: property, isLoading, error } = useQuery({
+    queryKey: ["property", id, userId, isAdmin ? "admin" : "owner-shared"],
+    queryFn: () => fetchPropertyFor(id, isAdmin, userId),
+    enabled: !roleLoading && (isAdmin || isCollaborator),
   });
 
   const mutation = useMutation({
     mutationFn: async (input: PropertyInput) => {
       // Re-read the persisted record right before saving (not the form's copy).
       const latest = await fetchProperty(id);
-      const brokers = latest.broker_id && latest.broker_id !== input.broker_id ? await fetchBrokers() : [];
+      if (!(isAdmin || isCollaborator) || !canManageProperty({ userId, isAdmin }, latest)) throw new Error("ویرایش این ملک مجاز نیست");
+      const next = isAdmin ? input : { ...input, broker_id: latest.broker_id };
+      const brokers = isAdmin && latest.broker_id && latest.broker_id !== next.broker_id ? await fetchBrokers() : [];
       const lines = historyLines(
         latest,
-        input,
+        next,
         (bid) => brokers.find((b) => b.id === bid)?.name ?? "نامشخص",
         faDate(new Date()),
       );
@@ -99,7 +105,7 @@ function EditProperty({ userId }: { userId: string }) {
       const base = formEdited ? (input.notes ?? "") : (latest.notes ?? "");
       const notes = lines.length ? [base.trimEnd(), ...lines].filter(Boolean).join("\n") : base;
       // One update carries both the property changes and the history lines.
-      await updateProperty(id, { ...input, notes });
+      await updateProperty(id, { ...next, notes });
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["properties"] });
@@ -108,13 +114,13 @@ function EditProperty({ userId }: { userId: string }) {
       router.navigate({
         to: "/listings/$id",
         params: { id },
-        search: broker ? { broker } : {},
+        search: isAdmin && broker ? { broker } : {},
       });
     },
     onError: () => toast.error("ذخیره تغییرات ناموفق بود"),
   });
 
-  if (isLoading || !property) {
+  if (roleLoading || isLoading) {
     return (
       <AppShell title="ویرایش ملک">
         <div className="flex justify-center py-16">
@@ -122,6 +128,10 @@ function EditProperty({ userId }: { userId: string }) {
         </div>
       </AppShell>
     );
+  }
+
+  if (error || !property || !(isAdmin || isCollaborator) || !canManageProperty({ userId, isAdmin }, property)) {
+    return <AppShell title="ویرایش ملک"><p role="alert" className="text-destructive">{error instanceof Error ? error.message : "ویرایش این ملک مجاز نیست"}</p></AppShell>;
   }
 
   const {
@@ -141,6 +151,8 @@ function EditProperty({ userId }: { userId: string }) {
   return (
     <AppShell title="ویرایش ملک" subtitle={property.title}>
       <PropertyForm
+        key={`${property.id}:${userId}`}
+        isAdmin={isAdmin}
         initial={initial}
         userId={userId}
         submitLabel="ذخیره تغییرات"

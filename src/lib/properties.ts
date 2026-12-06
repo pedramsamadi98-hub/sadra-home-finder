@@ -2,6 +2,23 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { enDigits, faDigits } from "@/lib/fa";
 import { LAND_CATEGORIES } from "@/lib/land";
+import { fetchMyAccess } from "@/lib/roles";
+import { canManageProperty, canSetPropertyStatus, canReadOwnPhoto, ownPrivatePaths, type PropertyAccess, type PhotoMetadata } from "@/lib/property-access";
+
+export async function requirePropertyAccess(): Promise<PropertyAccess> {
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  const access = await fetchMyAccess();
+  if (!user || !access.isActive || !access.role) throw new Error("دسترسی مجاز نیست");
+  return { userId: user.id, isAdmin: access.role === "admin" };
+}
+
+async function requireManageProperty(id: string) {
+  const access = await requirePropertyAccess();
+  const property = await fetchProperty(id);
+  if (!canManageProperty(access, property)) throw new Error("ویرایش این ملک مجاز نیست");
+  return { access, property };
+}
 
 /** Legacy values kept for existing rows. */
 export type LegacyPropertyType = "apartment" | "villa" | "land" | "commercial";
@@ -175,6 +192,8 @@ export type PropertyInput = Omit<
  * unclassified), so a cover can never expose a private image.
  */
 export async function setPropertyCover(property: Property, path: string | null) {
+  const latest = await requireManageProperty(property.id);
+  property = latest.property;
   if (path !== null) {
     const allowed =
       property.photos.includes(path) &&
@@ -453,8 +472,27 @@ export async function fetchProperty(id: string): Promise<Property> {
   return data as unknown as Property;
 }
 
-export async function fetchPropertyFor(id: string, isAdmin: boolean): Promise<Property> {
-  if (isAdmin) return fetchProperty(id);
+export async function fetchPropertyFor(id: string, isAdmin: boolean, userId: string): Promise<Property> {
+  const access = await requirePropertyAccess();
+  if (access.userId !== userId || access.isAdmin !== isAdmin) throw new Error("دسترسی مجاز نیست");
+  if (access.isAdmin) return fetchProperty(id);
+  const { data, error } = await supabase.from("properties").select("*")
+    .eq("id", id).eq("user_id", access.userId).maybeSingle();
+  // A failed direct read is an error, NOT evidence that shared fallback is safe.
+  if (error) throw error;
+  if (data) {
+    const property = data as unknown as Property;
+    if (property.user_id !== access.userId) throw new Error("دسترسی مجاز نیست");
+    const metadata = await fetchPhotoMetadata([...property.photos, ...property.private_photos]);
+    return {
+      ...property,
+      photos: property.photos.filter((path) => metadata.some((photo) =>
+        photo.storage_path === path && photo.visibility === "public_listing" &&
+        !property.private_photos.includes(path) && canReadOwnPhoto(access, photo) &&
+        (photo.property_id === null || photo.property_id === property.id))),
+      private_photos: ownPrivatePaths(access, property, metadata),
+    };
+  }
   const shared = await fetchSharedProperties();
   const found = shared.find((item) => item.id === id);
   if (!found) throw new Error("ملک پیدا نشد");
@@ -462,9 +500,15 @@ export async function fetchPropertyFor(id: string, isAdmin: boolean): Promise<Pr
 }
 
 export async function createProperty(input: PropertyInput, userId: string) {
+  const access = await requirePropertyAccess();
+  if (access.userId !== userId) throw new Error("دسترسی مجاز نیست");
+  if (!access.isAdmin && (input.broker_id !== null || !canSetPropertyStatus(access,
+    { user_id: userId, status: "active" }, input.status))) throw new Error("دسترسی مجاز نیست");
+  const safe = editablePropertyInput(input);
+  if (!access.isAdmin) await validateCollaboratorPhotos(access, safe.photos, safe.private_photos);
   const { data, error } = await supabase
     .from("properties")
-    .insert({ ...input, user_id: userId })
+    .insert({ ...safe, user_id: access.userId })
     .select("id")
     .single();
   if (error) throw error;
@@ -472,11 +516,47 @@ export async function createProperty(input: PropertyInput, userId: string) {
 }
 
 export async function updateProperty(id: string, input: PropertyInput) {
-  const { error } = await supabase.from("properties").update(input).eq("id", id);
+  const { access, property } = await requireManageProperty(id);
+  const safe = editablePropertyInput(input);
+  let patch: Partial<PropertyInput> = safe;
+  if (!access.isAdmin) {
+    if (!canSetPropertyStatus(access, property, safe.status)) throw new Error("تغییر وضعیت مجاز نیست");
+    await validateCollaboratorPhotos(access,
+      safe.photos.filter((path) => !property.photos.includes(path)),
+      safe.private_photos.filter((path) => !property.private_photos.includes(path)), id);
+    const metadata = await fetchPhotoMetadata(property.private_photos);
+    const editablePrivate = ownPrivatePaths(access, property, metadata);
+    const { broker_id: _broker, ...personal } = safe;
+    // Omit broker_id entirely: preserve even a concurrently assigned broker.
+    // Retain hidden OCR/unclassified paths, which the owner form never received.
+    patch = { ...personal, private_photos: [...new Set([
+      ...property.private_photos.filter((path) => !editablePrivate.includes(path)),
+      ...safe.private_photos,
+    ])] };
+  }
+  const { error } = await supabase.from("properties").update(patch).eq("id", id);
   if (error) throw error;
 }
 
+/** Only form-editable keys, never ownership or DB-maintained columns. */
+export function editablePropertyInput(input: PropertyInput): PropertyInput {
+  return Object.fromEntries(Object.keys(emptyProperty).map((key) =>
+    [key, input[key as keyof PropertyInput]])) as PropertyInput;
+}
+
+async function validateCollaboratorPhotos(access: PropertyAccess, publicPaths: string[], privatePaths: string[], propertyId?: string) {
+  const metadata = await fetchPhotoMetadata([...publicPaths, ...privatePaths]);
+  for (const [paths, visibility] of [[publicPaths, "public_listing"], [privatePaths, "private_property"]] as const) {
+    if (paths.some((path) => !metadata.some((photo) => photo.storage_path === path &&
+      photo.visibility === visibility && canReadOwnPhoto(access, photo) &&
+      (photo.property_id === null || photo.property_id === propertyId)))) {
+      throw new Error("تصویر مجاز نیست");
+    }
+  }
+}
+
 export async function updatePropertyOwnership(id: string, ownership: OwnershipType) {
+  await requireManageProperty(id);
   const { error } = await supabase
     .from("properties")
     .update({ ownership_type: ownership })
@@ -485,20 +565,26 @@ export async function updatePropertyOwnership(id: string, ownership: OwnershipTy
 }
 
 export async function updatePropertyStatus(id: string, status: PropertyStatus) {
+  const { access, property } = await requireManageProperty(id);
+  if (!canSetPropertyStatus(access, property, status)) throw new Error("تغییر وضعیت مجاز نیست");
   const { error } = await supabase.from("properties").update({ status }).eq("id", id);
   if (error) throw error;
 }
 
 export async function deleteProperty(id: string) {
+  const access = await requirePropertyAccess();
+  if (!access.isAdmin) throw new Error("فقط مدیر می‌تواند ملک را حذف کند");
   const { error } = await supabase.from("properties").delete().eq("id", id);
   if (error) throw error;
 }
 
-export type PhotoVisibility = "public_listing" | "private_ocr";
+// private_property requires separately reviewed VPS metadata/storage support.
+export type PhotoVisibility = "public_listing" | "private_ocr" | "private_property";
 
 export const PHOTO_VISIBILITY_LABELS: Record<PhotoVisibility, string> = {
   public_listing: "قابل نمایش",
   private_ocr: "خصوصی / OCR",
+  private_property: "عکس خصوصی ملک",
 };
 
 /** Records the access class of an uploaded image (drives the storage policies). */
@@ -535,6 +621,14 @@ export async function fetchPhotoVisibility(
     map[row.storage_path] = row.visibility as PhotoVisibility;
   }
   return map;
+}
+
+async function fetchPhotoMetadata(paths: string[]): Promise<PhotoMetadata[]> {
+  if (!paths.length) return [];
+  const { data, error } = await supabase.from("photo_visibility")
+    .select("storage_path, user_id, property_id, visibility").in("storage_path", paths);
+  if (error) throw error;
+  return data ?? [];
 }
 
 /** Marks an existing (legacy/unclassified) image as displayable or private. */
@@ -587,8 +681,12 @@ export async function uploadPhotos(
   userId: string,
   visibility: PhotoVisibility = "public_listing",
 ): Promise<string[]> {
+  const access = await requirePropertyAccess();
+  if (access.userId !== userId || (!access.isAdmin && visibility === "private_ocr")) {
+    throw new Error("بارگذاری این تصویر مجاز نیست");
+  }
   const paths: string[] = [];
-  const folder = visibility === "private_ocr" ? "private" : "public";
+  const folder = visibility === "public_listing" ? "public" : "private";
   for (const file of files) {
     const ext = file.name.split(".").pop() ?? "jpg";
     const path = `${userId}/${folder}/${crypto.randomUUID()}.${ext}`;
@@ -604,13 +702,27 @@ export async function uploadPhotos(
 
 export async function signedPhotoUrls(paths: string[]): Promise<string[]> {
   if (!paths.length) return [];
+  const access = await requirePropertyAccess();
+  let allowed = paths;
+  if (!access.isAdmin) {
+    const metadata = await fetchPhotoMetadata(paths);
+    // Shared listing linkage is confirmed by the existing sanitized RPC.
+    const shared = metadata.some((photo) => photo.visibility === "public_listing" &&
+      !canReadOwnPhoto(access, photo)) ? await fetchSharedProperties() : [];
+    allowed = paths.filter((path) => metadata.some((photo) => photo.storage_path === path &&
+      (canReadOwnPhoto(access, photo) || (photo.visibility === "public_listing" &&
+        shared.some((property) => property.photos.includes(path) &&
+          (photo.property_id === null || photo.property_id === property.id))))));
+  }
+  if (!allowed.length) return paths.map(() => "");
   const { data, error } = await supabase.storage
     .from("property-photos")
-    .createSignedUrls(paths, 60 * 60);
+    .createSignedUrls(allowed, 60 * 60);
   if (error) throw error;
-  return (data ?? [])
-    .map((item) => item.signedUrl)
-    .filter((url): url is string => Boolean(url));
+  // Never compact failed/denied results: otherwise a private URL may be shown
+  // in the wrong photo slot.
+  const urls = new Map((data ?? []).map((item, i) => [item.path ?? allowed[i], item.signedUrl ?? ""]));
+  return paths.map((path) => urls.get(path) ?? "");
 }
 
 /* ----------------------------- archive scope ----------------------------- */
@@ -750,6 +862,9 @@ export function needsPriceCheck(property: Property): boolean {
 }
 
 export async function fetchPriceEvents(propertyId: string): Promise<PriceEvent[]> {
+  const access = await requirePropertyAccess();
+  const property = await fetchProperty(propertyId);
+  if (!access.isAdmin && property.user_id !== access.userId) throw new Error("دسترسی مجاز نیست");
   const { data, error } = await supabase
     .from("property_price_events")
     .select("*")
@@ -820,6 +935,9 @@ export type ManualEventInput =
  * Returns the new event id.
  */
 export async function addManualPriceEvent(propertyId: string, input: ManualEventInput): Promise<string> {
+  const access = await requirePropertyAccess();
+  const property = await fetchProperty(propertyId);
+  if (!access.isAdmin && property.user_id !== access.userId) throw new Error("دسترسی مجاز نیست");
   const note = input.note?.trim() || undefined;
   const args: Database["public"]["Functions"]["add_property_price_event"]["Args"] = {
     _property_id: propertyId,
@@ -845,6 +963,8 @@ export async function addManualPriceEvent(propertyId: string, input: ManualEvent
 }
 
 export async function deletePriceEvent(id: string) {
+  const access = await requirePropertyAccess();
+  if (!access.isAdmin) throw new Error("فقط مدیر می‌تواند تاریخچه را حذف کند");
   const { error } = await supabase.from("property_price_events").delete().eq("id", id);
   if (error) throw error;
 }

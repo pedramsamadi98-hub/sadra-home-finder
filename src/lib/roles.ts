@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 
 export type AppRole = "admin" | "collaborator";
 
@@ -19,11 +20,15 @@ export interface Member {
 }
 
 export async function fetchMyAccess(): Promise<{ role: AppRole | null; isActive: boolean }> {
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!user) return { role: null, isActive: false };
   const [rolesRes, profileRes] = await Promise.all([
-    supabase.from("user_roles").select("role"),
-    supabase.from("profiles").select("is_active").maybeSingle(),
+    supabase.from("user_roles").select("role").eq("user_id", user.id),
+    supabase.from("profiles").select("is_active").eq("id", user.id).maybeSingle(),
   ]);
   if (rolesRes.error) throw rolesRes.error;
+  if (profileRes.error) throw profileRes.error;
 
   const roles = (rolesRes.data ?? []).map((row) => row.role as AppRole);
   const role: AppRole | null = roles.includes("admin")
@@ -32,22 +37,24 @@ export async function fetchMyAccess(): Promise<{ role: AppRole | null; isActive:
       ? "collaborator"
       : null;
 
-  return { role, isActive: profileRes.data?.is_active ?? true };
+  return { role, isActive: profileRes.data?.is_active === true };
 }
 
 export function useRole() {
+  const { user, loading: authLoading } = useAuth();
   const query = useQuery({
-    queryKey: ["my-access"],
+    queryKey: ["my-access", user?.id],
     queryFn: fetchMyAccess,
+    enabled: Boolean(user),
     staleTime: 60_000,
   });
 
   return {
     role: query.data?.role ?? null,
-    isAdmin: query.data?.role === "admin",
-    isCollaborator: query.data?.role === "collaborator",
-    isActive: query.data?.isActive ?? true,
-    loading: query.isLoading,
+    isAdmin: Boolean(user && query.data?.isActive && query.data.role === "admin"),
+    isCollaborator: Boolean(user && query.data?.isActive && query.data.role === "collaborator"),
+    isActive: Boolean(user && query.data?.isActive),
+    loading: authLoading || Boolean(user && query.isLoading),
   };
 }
 
