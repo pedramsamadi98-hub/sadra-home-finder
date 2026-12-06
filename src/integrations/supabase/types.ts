@@ -21,6 +21,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           broker_default_interval_days?: number
           created_at?: string
@@ -49,6 +50,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           agency?: string | null
           created_at?: string
@@ -83,18 +85,19 @@ export type Database = {
           error_message: string | null
           id: string
           last_processed_at: string | null
-          skipped: Json
+          skipped: NonNullable<Json>
           status: string
           total: number
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
           id?: string
           last_processed_at?: string | null
-          skipped?: Json
+          skipped?: NonNullable<Json>
           status?: string
           total?: number
           updated_at?: string
@@ -105,7 +108,7 @@ export type Database = {
           error_message?: string | null
           id?: string
           last_processed_at?: string | null
-          skipped?: Json
+          skipped?: NonNullable<Json>
           status?: string
           total?: number
           updated_at?: string
@@ -142,6 +145,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           batch_id: string
           created_at?: string
@@ -230,6 +234,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           bedrooms?: number | null
           city?: string | null
@@ -293,6 +298,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_name: string
@@ -320,6 +326,7 @@ export type Database = {
           code: number
           released_at: string
         }
+        ComputedFields: never
         Insert: {
           code: number
           released_at?: string
@@ -350,6 +357,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           all_day?: boolean
           broker_id?: string | null
@@ -421,6 +429,7 @@ export type Database = {
           user_id: string
           visibility: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           property_id?: string | null
@@ -456,6 +465,7 @@ export type Database = {
           is_active: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -506,7 +516,7 @@ export type Database = {
           owner_phone: string | null
           ownership_type: string | null
           parking: boolean
-          payment_plan: Json
+          payment_plan: NonNullable<Json>
           payment_terms: string | null
           phase: string | null
           photos: string[]
@@ -527,6 +537,7 @@ export type Database = {
           user_id: string
           verified_price: number | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           area?: number | null
@@ -558,7 +569,7 @@ export type Database = {
           owner_phone?: string | null
           ownership_type?: string | null
           parking?: boolean
-          payment_plan?: Json
+          payment_plan?: NonNullable<Json>
           payment_terms?: string | null
           phase?: string | null
           photos?: string[]
@@ -610,7 +621,7 @@ export type Database = {
           owner_phone?: string | null
           ownership_type?: string | null
           parking?: boolean
-          payment_plan?: Json
+          payment_plan?: NonNullable<Json>
           payment_terms?: string | null
           phase?: string | null
           photos?: string[]
@@ -658,6 +669,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           confidence?: string | null
           created_at?: string
@@ -712,6 +724,7 @@ export type Database = {
           token_hash: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
@@ -758,6 +771,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -841,7 +855,7 @@ export type Database = {
       is_admin: { Args: { _user_id: string }; Returns: boolean }
       photo_is_public_listing: { Args: { _path: string }; Returns: boolean }
       shared_properties: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           area: number
           bedrooms: number
