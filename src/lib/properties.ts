@@ -206,7 +206,7 @@ export async function setPropertyCover(property: Property, path: string | null) 
   const { error } = await supabase
     .from("properties")
     .update({ cover_photo: path })
-    .eq("id", property.id);
+    .eq("id", property.id).select("id").single();
   if (error) throw error;
 }
 
@@ -488,7 +488,7 @@ export async function fetchPropertyFor(id: string, isAdmin: boolean, userId: str
       ...property,
       photos: property.photos.filter((path) => metadata.some((photo) =>
         photo.storage_path === path && photo.visibility === "public_listing" &&
-        !property.private_photos.includes(path) && canReadOwnPhoto(access, photo) &&
+        !property.private_photos.includes(path) && photo.storage_path.split("/")[0] === photo.user_id &&
         (photo.property_id === null || photo.property_id === property.id))),
       private_photos: ownPrivatePaths(access, property, metadata),
     };
@@ -524,17 +524,25 @@ export async function updateProperty(id: string, input: PropertyInput) {
     await validateCollaboratorPhotos(access,
       safe.photos.filter((path) => !property.photos.includes(path)),
       safe.private_photos.filter((path) => !property.private_photos.includes(path)), id);
-    const metadata = await fetchPhotoMetadata(property.private_photos);
+    const metadata = await fetchPhotoMetadata([...property.photos, ...property.private_photos]);
     const editablePrivate = ownPrivatePaths(access, property, metadata);
+    const editablePublic = property.photos.filter((path) => metadata.some((photo) =>
+      photo.storage_path === path && photo.visibility === "public_listing" &&
+      photo.storage_path.split("/")[0] === photo.user_id &&
+      !property.private_photos.includes(path) &&
+      (photo.property_id === null || photo.property_id === property.id)));
     const { broker_id: _broker, ...personal } = safe;
     // Omit broker_id entirely: preserve even a concurrently assigned broker.
     // Retain hidden OCR/unclassified paths, which the owner form never received.
-    patch = { ...personal, private_photos: [...new Set([
+    patch = { ...personal, photos: [...new Set([
+      ...property.photos.filter((path) => !editablePublic.includes(path)),
+      ...safe.photos,
+    ])], private_photos: [...new Set([
       ...property.private_photos.filter((path) => !editablePrivate.includes(path)),
       ...safe.private_photos,
     ])] };
   }
-  const { error } = await supabase.from("properties").update(patch).eq("id", id);
+  const { error } = await supabase.from("properties").update(patch).eq("id", id).select("id").single();
   if (error) throw error;
 }
 
@@ -560,14 +568,14 @@ export async function updatePropertyOwnership(id: string, ownership: OwnershipTy
   const { error } = await supabase
     .from("properties")
     .update({ ownership_type: ownership })
-    .eq("id", id);
+    .eq("id", id).select("id").single();
   if (error) throw error;
 }
 
 export async function updatePropertyStatus(id: string, status: PropertyStatus) {
   const { access, property } = await requireManageProperty(id);
   if (!canSetPropertyStatus(access, property, status)) throw new Error("تغییر وضعیت مجاز نیست");
-  const { error } = await supabase.from("properties").update({ status }).eq("id", id);
+  const { error } = await supabase.from("properties").update({ status }).eq("id", id).select("id").single();
   if (error) throw error;
 }
 
@@ -706,11 +714,22 @@ export async function signedPhotoUrls(paths: string[]): Promise<string[]> {
   let allowed = paths;
   if (!access.isAdmin) {
     const metadata = await fetchPhotoMetadata(paths);
+    const { data: owned, error: ownerError } = metadata.length
+      ? await supabase.from("properties").select("id, user_id, photos, private_photos")
+        .eq("user_id", access.userId)
+      : { data: [], error: null };
+    if (ownerError) throw ownerError;
     // Shared listing linkage is confirmed by the existing sanitized RPC.
     const shared = metadata.some((photo) => photo.visibility === "public_listing" &&
       !canReadOwnPhoto(access, photo)) ? await fetchSharedProperties() : [];
     allowed = paths.filter((path) => metadata.some((photo) => photo.storage_path === path &&
-      (canReadOwnPhoto(access, photo) || (photo.visibility === "public_listing" &&
+      photo.storage_path.split("/")[0] === photo.user_id &&
+      ["public_listing", "private_property"].includes(photo.visibility) &&
+      ((photo.property_id === null && canReadOwnPhoto(access, photo)) ||
+        (owned ?? []).some((property) => (photo.property_id === null || property.id === photo.property_id) && property.user_id === access.userId &&
+          (photo.visibility === "private_property" ? property.private_photos.includes(path) :
+            property.photos.includes(path) && !property.private_photos.includes(path))) ||
+        (photo.visibility === "public_listing" &&
         shared.some((property) => property.photos.includes(path) &&
           (photo.property_id === null || photo.property_id === property.id))))));
   }

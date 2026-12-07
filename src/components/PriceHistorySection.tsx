@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { faDate, faDateTime, faPrice } from "@/lib/fa";
+import { useRole } from "@/lib/roles";
+import { canViewPrivateProperty } from "@/lib/property-access";
 import {
   addManualPriceEvent,
   deletePriceEvent,
@@ -29,7 +31,7 @@ type StatusChoice = "none" | SellerStatus;
  */
 export function PriceHistorySection({
   property,
-  userId: _userId,
+  userId,
   canEdit,
 }: {
   property: Property;
@@ -37,14 +39,18 @@ export function PriceHistorySection({
   canEdit: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { isAdmin, isCollaborator, loading } = useRole();
+  const canView = !loading && (isAdmin || isCollaborator) && canViewPrivateProperty({ userId, isAdmin }, property);
+  const canAdd = canView && canEdit;
   const [price, setPrice] = useState<number | null>(null);
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [sellerStatus, setSellerStatus] = useState<StatusChoice>("none");
 
   const { data: events, isLoading } = useQuery({
-    queryKey: ["price_events", property.id],
+    queryKey: ["price_events", property.id, userId, isAdmin],
     queryFn: () => fetchPriceEvents(property.id),
+    enabled: canView,
   });
 
   function invalidate() {
@@ -60,7 +66,8 @@ export function PriceHistorySection({
   const status = sellerStatus === "none" ? null : sellerStatus;
   /** Builds exactly one allowed event, or null when nothing meaningful is entered. */
   function buildEvent(): ManualEventInput | null {
-    const eventAt = date ? new Date(`${date}T12:00`).toISOString() : null;
+    // Calendar input is a date in Tehran, not the browser's local timezone.
+    const eventAt = date ? new Date(`${date}T12:00:00+03:30`).toISOString() : null;
     if (price !== null) {
       return { kind: "price", price, seller_status: status, event_at: eventAt, note: trimmedNote || null };
     }
@@ -72,6 +79,7 @@ export function PriceHistorySection({
 
   const save = useMutation({
     mutationFn: async () => {
+      if (!canAdd) throw new Error("دسترسی مجاز نیست");
       if (negative) throw new Error("negative");
       const input = buildEvent();
       if (!input) throw new Error("empty");
@@ -94,7 +102,10 @@ export function PriceHistorySection({
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => deletePriceEvent(id),
+    mutationFn: (id: string) => {
+      if (!isAdmin) throw new Error("دسترسی مجاز نیست");
+      return deletePriceEvent(id);
+    },
     onSuccess: async () => {
       await invalidate();
       toast.success("رکورد تاریخچه حذف شد");
@@ -102,6 +113,7 @@ export function PriceHistorySection({
     onError: () => toast.error("حذف ناموفق بود"),
   });
 
+  if (!canView) return null;
   return (
     <section className="surface-card space-y-3 p-4">
       <div className="flex items-center gap-2">
@@ -143,7 +155,7 @@ export function PriceHistorySection({
         ) : null}
       </div>
 
-      {canEdit ? (
+      {canAdd ? (
         <div className="space-y-3 rounded-xl bg-secondary/40 p-3">
           <p className="text-xs font-semibold">ثبت قیمت جدید</p>
           <MoneyInput
@@ -252,7 +264,7 @@ export function PriceHistorySection({
                   </p>
                 ) : null}
               </div>
-              {canEdit ? (
+              {isAdmin ? (
                 <ConfirmDialog
                   trigger={
                     <button

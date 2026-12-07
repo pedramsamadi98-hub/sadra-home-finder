@@ -11,6 +11,8 @@ import { createProperty, emptyProperty, type PropertyInput } from "@/lib/propert
 export const Route = createFileRoute("/listings/new")({
   head: () => ({
     meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { title: "ثبت ملک جدید | املاک صدرا" },
       {
         name: "description",

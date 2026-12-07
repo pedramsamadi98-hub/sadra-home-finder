@@ -4,6 +4,8 @@ import { ImageOff } from "lucide-react";
 import { defaultCoverUrl, resolvedCoverPath } from "@/lib/default-covers";
 import { signedPhotoUrls, propertyTypeLabel, type Property } from "@/lib/properties";
 import { PropertyTypeIcon } from "@/lib/property-type-icons";
+import { useAuth } from "@/hooks/useAuth";
+import { useRole } from "@/lib/roles";
 
 /** Category default cover: real asset if provided, else a styled type tile. */
 export function DefaultCover({ type, className }: { type: string; className: string }) {
@@ -28,10 +30,12 @@ export function CoverThumb({ property }: { property: Property }) {
 }
 
 export function usePhotoUrls(paths: string[]) {
+  const { user } = useAuth();
+  const { isAdmin, isActive, loading } = useRole();
   return useQuery({
-    queryKey: ["photo-urls", paths],
+    queryKey: ["photo-urls", user?.id, isAdmin, paths],
     queryFn: () => signedPhotoUrls(paths),
-    enabled: paths.length > 0,
+    enabled: !loading && isActive && Boolean(user) && paths.length > 0,
     staleTime: 30 * 60 * 1000,
   });
 }
@@ -75,7 +79,7 @@ export function PhotoGallery({ paths, alt }: { paths: string[]; alt: string }) {
 
   return (
     <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1">
-      {(data ?? []).map((url, index) => (
+      {(data ?? []).map((url, index) => url ? (
         <img
           key={url}
           src={url}
@@ -83,7 +87,7 @@ export function PhotoGallery({ paths, alt }: { paths: string[]; alt: string }) {
           loading="lazy"
           className="h-44 w-72 shrink-0 snap-center rounded-2xl object-cover"
         />
-      ))}
+      ) : null)}
     </div>
   );
 }

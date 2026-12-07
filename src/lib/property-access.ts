@@ -49,6 +49,6 @@ export function ownPrivatePaths(
   if (!canViewPrivateProperty(access, property)) return [];
   return property.private_photos.filter((path) => metadata.some((photo) =>
     photo.storage_path === path && photo.visibility === "private_property" &&
-    canReadOwnPhoto(access, photo) &&
+    photo.storage_path.split("/")[0] === photo.user_id &&
     (photo.property_id === property.id || photo.property_id === null)));
 }

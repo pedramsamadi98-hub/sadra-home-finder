@@ -80,7 +80,7 @@ export function PrivatePhotoSection({ property }: { property: Property }) {
         {busy ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
       </div>
       <p className="text-[11px] text-muted-foreground">
-        این تصاویر فقط برای مدیر قابل مشاهده‌اند و هرگز در اختیار همکار قرار نمی‌گیرند.
+        اسناد OCR فقط برای مدیر؛ عکس‌های خصوصی ملک برای مدیر و ثبت‌کننده همان ملک.
       </p>
 
       {property.private_photos.length ? (
@@ -98,7 +98,7 @@ export function PrivatePhotoSection({ property }: { property: Property }) {
               )}
               <span className="absolute bottom-1 start-1 flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-[10px] font-bold text-destructive">
                 <EyeOff className="size-3" />
-                خصوصی / OCR
+                {visibility?.[path] === "private_property" ? "عکس خصوصی ملک" : "خصوصی / OCR"}
               </span>
               <button
                 type="button"

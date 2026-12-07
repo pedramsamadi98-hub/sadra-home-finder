@@ -49,6 +49,7 @@ const moreNav = [
 const collaboratorNav = [
   { to: "/", label: "داشبورد", icon: LayoutDashboard },
   { to: "/listings", label: "املاک", icon: List },
+  { to: "/listings/new", label: "ثبت ملک", icon: Plus },
 ] as const;
 
 export function AppShell({

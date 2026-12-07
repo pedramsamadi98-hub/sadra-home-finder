@@ -38,6 +38,7 @@ import { fetchBrokers } from "@/lib/brokers";
 import { faArea, faDate, faDigits, faPrice } from "@/lib/fa";
 import { LAND_CATEGORY_LABELS } from "@/lib/land";
 import { useRole } from "@/lib/roles";
+import { canManageProperty, canViewPrivateProperty } from "@/lib/property-access";
 import {
   deleteProperty,
   fetchPropertyFor,
@@ -75,6 +76,8 @@ export const Route = createFileRoute("/listings/$id")({
         content: "مشاهده کامل مشخصات ملک، تصاویر، امکانات و اطلاعات تماس مالک.",
       },
       { property: "og:title", content: "جزئیات ملک" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         property: "og:description",
         content: "مشخصات کامل فایل ملکی همراه با تصاویر و اطلاعات مالک.",
@@ -118,12 +121,12 @@ function Detail({ userId }: { userId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { isAdmin, loading: roleLoading } = useRole();
+  const { isAdmin, isCollaborator, loading: roleLoading } = useRole();
 
-  const { data: property, isLoading } = useQuery({
-    queryKey: ["property", id, isAdmin ? "admin" : "shared"],
-    queryFn: () => fetchPropertyFor(id, isAdmin),
-    enabled: !roleLoading,
+  const { data: property, isLoading, error } = useQuery({
+    queryKey: ["property", id, userId, isAdmin ? "admin" : "owner-shared"],
+    queryFn: () => fetchPropertyFor(id, isAdmin, userId),
+    enabled: !roleLoading && (isAdmin || isCollaborator),
   });
 
   const { data: brokers } = useQuery({
@@ -154,7 +157,10 @@ function Detail({ userId }: { userId: string }) {
   });
 
   const removal = useMutation({
-    mutationFn: () => deleteProperty(id),
+    mutationFn: () => {
+      if (!isAdmin) throw new Error("دسترسی مجاز نیست");
+      return deleteProperty(id);
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["properties"] });
       toast.success("ملک حذف شد");
@@ -163,7 +169,7 @@ function Detail({ userId }: { userId: string }) {
     onError: () => toast.error("حذف ناموفق بود"),
   });
 
-  if (isLoading || roleLoading || !property) {
+  if (isLoading || roleLoading) {
     return (
       <AppShell title="جزئیات ملک">
         <div className="flex justify-center py-16">
@@ -173,7 +179,11 @@ function Detail({ userId }: { userId: string }) {
     );
   }
 
-  const isOwn = isAdmin && (property.user_id === userId || property.user_id === null);
+  if (error || !property || !(isAdmin || isCollaborator)) return <AppShell title="جزئیات ملک"><p role="alert" className="text-destructive">{error instanceof Error ? error.message : "دسترسی مجاز نیست"}</p></AppShell>;
+  const access = { userId, isAdmin };
+  const canManage = canManageProperty(access, property);
+  const canViewPrivate = canViewPrivateProperty(access, property);
+  const safeBrokerContext = isAdmin ? brokerContext : undefined;
 
   return (
     <AppShell
@@ -186,13 +196,13 @@ function Detail({ userId }: { userId: string }) {
           variant="secondary"
           className="h-11 w-full justify-start gap-2"
           onClick={() =>
-            brokerContext
-              ? router.navigate({ to: "/brokers/$id", params: { id: brokerContext } })
+            safeBrokerContext
+              ? router.navigate({ to: "/brokers/$id", params: { id: safeBrokerContext } })
               : router.navigate({ to: "/listings" })
           }
         >
           <ArrowRight className="size-4" />
-          {brokerContext ? "برگشت به فایل‌های همین دلال" : "بازگشت به املاک"}
+          {safeBrokerContext ? "برگشت به فایل‌های همین دلال" : "بازگشت به املاک"}
         </Button>
         {resolvedCoverPath(property) ? null : (
           <DefaultCover type={property.property_type} className="h-44 w-full rounded-2xl" />
@@ -204,8 +214,11 @@ function Detail({ userId }: { userId: string }) {
           })()}
           alt={property.title}
         />
-        {isAdmin ? <CoverSelector property={property} /> : null}
+        {canManage ? <CoverSelector property={property} canManage={canManage} /> : null}
         {isAdmin ? <PrivatePhotoSection property={property} /> : null}
+        {!isAdmin && canViewPrivate && property.private_photos.length ? (
+          <section className="space-y-2"><h2 className="text-sm font-bold">عکس‌های خصوصی ملک</h2><PhotoGallery paths={property.private_photos} alt="عکس خصوصی ملک" /></section>
+        ) : null}
 
 
         <section className="surface-card space-y-2 p-4">
@@ -227,7 +240,7 @@ function Detail({ userId }: { userId: string }) {
             {property.phase ? ` — ${property.phase}` : ""}
             {property.neighborhood ? ` — ${neighborhoodLabel(property.neighborhood)}` : ""}
             {property.street ? ` — ${property.street}` : ""}
-            {property.address ? ` — ${property.address}` : ""}
+            {canViewPrivate && property.address ? ` — ${property.address}` : ""}
           </p>
         </section>
 
@@ -381,14 +394,14 @@ function Detail({ userId }: { userId: string }) {
           </section>
         ) : null}
 
-        {property.notes ? (
+        {canViewPrivate && property.notes ? (
           <section className="surface-card p-4">
             <h2 className="text-sm font-bold">یادداشت داخلی</h2>
             <p className="mt-2 text-sm leading-7 text-muted-foreground">{property.notes}</p>
           </section>
         ) : null}
 
-        {isAdmin ? (
+        {canViewPrivate ? (
         <section className="surface-card space-y-3 p-4">
           <h2 className="text-sm font-bold">مالک</h2>
           <p className="flex items-center gap-2 text-sm">
@@ -467,15 +480,15 @@ function Detail({ userId }: { userId: string }) {
 
         {isAdmin ? <MatchingCustomers property={property} /> : null}
 
-        {isAdmin ? (
-          <PriceHistorySection property={property} userId={userId} canEdit={isOwn} />
+        {canViewPrivate ? (
+          <PriceHistorySection property={property} userId={userId} canEdit={canViewPrivate} />
         ) : null}
 
         {isAdmin ? (
-          <FollowUpSection propertyId={property.id} userId={userId} canEdit={isOwn} />
+          <FollowUpSection propertyId={property.id} userId={userId} canEdit={isAdmin} />
         ) : null}
 
-        {isOwn ? (
+        {canManage ? (
           <section className="surface-card space-y-3 p-4">
             <h2 className="text-sm font-bold">نوع ملک (ملکی / اوقاف)</h2>
             <div className="grid grid-cols-2 gap-2">
@@ -498,11 +511,11 @@ function Detail({ userId }: { userId: string }) {
           </section>
         ) : null}
 
-        {isOwn ? (
+        {canManage ? (
           <section className="surface-card space-y-3 p-4">
             <h2 className="text-sm font-bold">تغییر وضعیت</h2>
             <div className="grid grid-cols-2 gap-2">
-              {(Object.keys(STATUS_LABELS) as PropertyStatus[]).map((key) => (
+              {(Object.keys(STATUS_LABELS) as PropertyStatus[]).filter((key) => isAdmin || key !== "archived").map((key) => (
                 <button
                   key={key}
                   type="button"
@@ -518,7 +531,7 @@ function Detail({ userId }: { userId: string }) {
                 </button>
               ))}
             </div>
-            {isArchived(property) ? (
+            {isAdmin ? isArchived(property) ? (
               <>
                 <p className="rounded-xl bg-secondary/60 p-3 text-[11px] leading-5 text-muted-foreground">
                   این فایل بایگانی شده است؛ همه اطلاعات، تصاویر، قیمت‌ها و تاریخچه آن حفظ شده
@@ -544,22 +557,22 @@ function Detail({ userId }: { userId: string }) {
               >
                 انتقال به بایگانی (بدون حذف اطلاعات)
               </Button>
-            )}
+            ) : null}
           </section>
         ) : null}
 
-        {isOwn ? (
+        {canManage ? (
           <div className="flex gap-2">
             <Button asChild className="h-11 flex-1">
               <Link
                 to="/listings/$id/edit"
                 params={{ id: property.id }}
-                {...(brokerContext ? { search: { broker: brokerContext } } : {})}
+                {...(safeBrokerContext ? { search: { broker: safeBrokerContext } } : {})}
               >
                 ویرایش
               </Link>
             </Button>
-            <Button
+            {isAdmin ? <Button
               variant="destructive"
               className="h-11"
               disabled={removal.isPending}
@@ -572,7 +585,7 @@ function Detail({ userId }: { userId: string }) {
               ) : (
                 <Trash2 className="size-4" />
               )}
-            </Button>
+            </Button> : null}
           </div>
         ) : (
           <p className="rounded-xl bg-secondary/60 p-3 text-center text-xs text-muted-foreground">
