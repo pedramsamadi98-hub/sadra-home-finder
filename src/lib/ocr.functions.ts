@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { assertAdmin } from "@/lib/admin-guard.server";
 
 
 const inputSchema = z.object({
@@ -56,8 +57,20 @@ export interface OcrResult {
 export const extractPropertyFromImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => inputSchema.parse(data))
-  .handler(async ({ data }): Promise<OcrResult> => {
+  .handler(async ({ data, context }): Promise<OcrResult> => {
+    await assertAdmin(context.supabase as never, context.userId);
     // Same engine the bulk-import worker uses (src/lib/ocr.server.ts).
     const { extractFromImageDataUrl } = await import("@/lib/ocr.server");
     return extractFromImageDataUrl(data.image);
+  });
+
+
+/** Clears the process-local billing pause after an administrator confirms credits are available. */
+export const resumeOcrAfterBilling = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ resumed: true }> => {
+    await assertAdmin(context.supabase as never, context.userId);
+    const { resetOcrBillingPause } = await import("@/lib/ocr.server");
+    resetOcrBillingPause();
+    return { resumed: true };
   });
