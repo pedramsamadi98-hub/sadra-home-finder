@@ -54,7 +54,7 @@ VPS scheduler/admin → bulk-worker.server.ts ───────────�
 - Body فقط `{ "image": "data:image/...;base64,..." }` با object سخت‌گیرانه و `Content-Type: application/json` است.
 - حداکثر body/data URL برابر **14 MiB** و حداکثر تصویر decodeشده **10 MiB**؛ `Content-Length` و طول واقعی هر دو بررسی می‌شوند. خروج base64 فقط با الگوی canonical و طول مضرب چهار انجام می‌شود.
 - MIME مجاز: `image/jpeg`, `image/png`, `image/webp`. علاوه بر MIME، magic bytes بررسی می‌شود؛ JPG/PNG/WebP جعلی یا خالی رد می‌شود. GIF/BMP/HEIC که UI فعلی ممکن است بپذیرد، در OCR جدید پشتیبانی نمی‌شوند و با خطای مشخص رد می‌شوند؛ این محدودیت امنیتی است، نه تغییر فرم ملک.
-- خروجی باید JSON object معتبر و مطابق همه فیلدهای فعلی `OcrResult` باشد؛ کلیدهای ناشناخته حذف، enumهای نوع ملک/معامله، booleanها، اعداد finite/mثبت و آرایه price events اعتبارسنجی می‌شوند. مبالغ و file code باید safe integer باشند؛ حداکثر ۱۰۰ price event و ۱ MiB متن مدل. خروجی نامعتبر خطای `invalid_model_output` است و retry ندارد؛ منطق normalization و تطبیق بعدی تغییر نمی‌کند.
+- خروجی باید JSON object معتبر و مطابق همه فیلدهای فعلی `OcrResult` باشد؛ کلیدهای ناشناخته حذف، enumهای نوع ملک/معامله، booleanها، اعداد finite و مثبت و آرایه price events اعتبارسنجی می‌شوند. مبالغ و file code باید safe integer باشند؛ حداکثر ۱۰۰ price event و ۱ MiB متن مدل. خروجی نامعتبر خطای `invalid_model_output` است و retry ندارد؛ منطق normalization و تطبیق بعدی تغییر نمی‌کند.
 
 ## رفتار دقیق خطاها و توقف صف
 
@@ -86,7 +86,7 @@ VPS scheduler/admin → bulk-worker.server.ts ───────────�
 
 ## ریسک‌ها و محدودیت‌های واقعی
 
-- pause مبتنی بر marker دیتابیس موجود، بین restartها ماندگار است، اما Claim فعلی batch paused را نمی‌فیلترمد کند؛ guard پیش از Claim اجباری است. در اجرای چند replica/worker هم‌زمان، race بین بررسی pause و یک OCR درپروازش بدون قفل توزیع‌شده یا تغییر RPC قابل حذف کامل نیست. rollout باید تک‌worker باشد؛ غیر از آن توقف سراسری مطلق بدون تغییر جداگانه backend قابل ادعا نیست.
+- pause مبتنی بر marker دیتابیس موجود، بین restartها ماندگار است، اما Claim فعلی batch paused را فیلتر نمی‌کند؛ guard پیش از Claim اجباری است. در اجرای چند replica/worker هم‌زمان، race بین بررسی pause و یک OCR درپروازش بدون قفل توزیع‌شده یا تغییر RPC قابل حذف کامل نیست. rollout باید تک‌worker باشد؛ غیر از آن توقف سراسری مطلق بدون تغییر جداگانه backend قابل ادعا نیست.
 - سورس روی `bulk_import_batches.status` محدودیت CHECK نشان نمی‌دهد، ولی live VPS باید پیش از rollout تأیید کند `paused` را می‌پذیرد؛ در غیر این صورت pause ماندگار بدون migration ممکن نیست و rollout متوقف می‌شود.
 - محدودیت حجم بر اساس body و magic bytes است؛ pixel dimensions/decompression bomb بدون decoder امن جداگانه کامل کنترل نمی‌شود. محدودیت نرخ توزیع‌شده و idempotency ماندگار نیز بدون store جدید وجود ندارد؛ به همین دلیل retry عمومی حذف می‌شود.
 - Secret مشترک به VPS اجازه مصرف billing را می‌دهد؛ لو رفتن آن یعنی سوءاستفاده مالی تا زمان rotation. HTTPS، نگهداری فقط در process manager و rotation فوری الزامی است.
