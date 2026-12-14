@@ -11,3 +11,5 @@
 
 - Keep property UI authorization in browser-safe property-access helpers and recheck authenticated ownership before mutations; these checks supplement, never replace, separately reviewed VPS database authorization.
 - Treat private_property metadata as distinct from private_ocr and deny unclassified collaborator private photos; storage signing must preserve path-to-URL alignment and use session-scoped caches to prevent cross-account photo leakage.
+- Keep OCR inference in the server-only gateway module and expose only the fixed property-extraction contract; the form and bulk worker use the same authenticated route so managed AI credentials never reach VPS clients or browsers.
+- Authenticate OCR proxy requests before reading their bodies or querying model availability; serialize only allowlisted errors and validated output to avoid leaking images, secrets, or provider diagnostics.

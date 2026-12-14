@@ -26,6 +26,7 @@ import { Route as ListingsNewRouteImport } from './routes/listings/new'
 import { Route as ShareTokenRouteImport } from './routes/share/$token'
 import { Route as ListingsIdEditRouteImport } from './routes/listings/$id_.edit'
 import { Route as ApiPublicHooksBulkImportWorkerRouteImport } from './routes/api/public/hooks/bulk-import-worker'
+import { Route as ApiPublicOcrExtractRouteImport } from './routes/api/public/ocr/extract'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -113,6 +114,11 @@ const ApiPublicHooksBulkImportWorkerRoute =
     path: '/api/public/hooks/bulk-import-worker',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicOcrExtractRoute = ApiPublicOcrExtractRouteImport.update({
+  id: '/api/public/ocr/extract',
+  path: '/api/public/ocr/extract',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/listings/': typeof ListingsIndexRoute
   '/listings/$id/edit': typeof ListingsIdEditRoute
   '/api/public/hooks/bulk-import-worker': typeof ApiPublicHooksBulkImportWorkerRoute
+  '/api/public/ocr/extract': typeof ApiPublicOcrExtractRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByTo {
   '/listings': typeof ListingsIndexRoute
   '/listings/$id/edit': typeof ListingsIdEditRoute
   '/api/public/hooks/bulk-import-worker': typeof ApiPublicHooksBulkImportWorkerRoute
+  '/api/public/ocr/extract': typeof ApiPublicOcrExtractRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/listings/': typeof ListingsIndexRoute
   '/listings/$id_/edit': typeof ListingsIdEditRoute
   '/api/public/hooks/bulk-import-worker': typeof ApiPublicHooksBulkImportWorkerRoute
+  '/api/public/ocr/extract': typeof ApiPublicOcrExtractRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -192,6 +201,7 @@ export interface FileRouteTypes {
     | '/listings/'
     | '/listings/$id/edit'
     | '/api/public/hooks/bulk-import-worker'
+    | '/api/public/ocr/extract'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -211,6 +221,7 @@ export interface FileRouteTypes {
     | '/listings'
     | '/listings/$id/edit'
     | '/api/public/hooks/bulk-import-worker'
+    | '/api/public/ocr/extract'
   id:
     | '__root__'
     | '/'
@@ -230,6 +241,7 @@ export interface FileRouteTypes {
     | '/listings/'
     | '/listings/$id_/edit'
     | '/api/public/hooks/bulk-import-worker'
+    | '/api/public/ocr/extract'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -250,6 +262,7 @@ export interface RootRouteChildren {
   ListingsIndexRoute: typeof ListingsIndexRoute
   ListingsIdEditRoute: typeof ListingsIdEditRoute
   ApiPublicHooksBulkImportWorkerRoute: typeof ApiPublicHooksBulkImportWorkerRoute
+  ApiPublicOcrExtractRoute: typeof ApiPublicOcrExtractRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -373,6 +386,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksBulkImportWorkerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/ocr/extract': {
+      id: '/api/public/ocr/extract'
+      path: '/api/public/ocr/extract'
+      fullPath: '/api/public/ocr/extract'
+      preLoaderRoute: typeof ApiPublicOcrExtractRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -394,6 +414,7 @@ const rootRouteChildren: RootRouteChildren = {
   ListingsIndexRoute: ListingsIndexRoute,
   ListingsIdEditRoute: ListingsIdEditRoute,
   ApiPublicHooksBulkImportWorkerRoute: ApiPublicHooksBulkImportWorkerRoute,
+  ApiPublicOcrExtractRoute: ApiPublicOcrExtractRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

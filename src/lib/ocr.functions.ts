@@ -1,12 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-
-
-const inputSchema = z.object({
-  image: z.string().min(32), // data:image/...;base64,...
-});
+import { ocrInputSchema } from "@/lib/ocr-contract";
 
 /** One date/price pair read from the sheet — a price-history event. */
 export interface OcrPriceEvent {
@@ -55,8 +50,10 @@ export interface OcrResult {
 
 export const extractPropertyFromImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => inputSchema.parse(data))
-  .handler(async ({ data }): Promise<OcrResult> => {
+  .inputValidator((data: unknown) => ocrInputSchema.parse(data))
+  .handler(async ({ data, context }): Promise<OcrResult> => {
+    const { assertAdmin } = await import("@/lib/admin-guard.server");
+    await assertAdmin(context.supabase as never, context.userId);
     // Same engine the bulk-import worker uses (src/lib/ocr.server.ts).
     const { extractFromImageDataUrl } = await import("@/lib/ocr.server");
     return extractFromImageDataUrl(data.image);
