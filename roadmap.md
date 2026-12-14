@@ -2,3 +2,6 @@
 - [x] Protect OCR signing and preserve legitimate private property photos and stored assignments.
 - [x] Run permission tests and isolated frontend browser checks; inspect automatic validation results.
 - [x] Report preserved assets/date discrepancies and separately required VPS authorization changes.
+- [ ] Complete secure OCR route and connect existing OCR interface; waiting for approval to replace the retired existing model with the available model.
+- [ ] Configure OCR_PROXY_SECRET through the secure shared-secret form after the endpoint is ready; keep LOVABLE_API_KEY unchanged.
+- [ ] Verify route authentication without images after configuration; publishing requires separate approval.
