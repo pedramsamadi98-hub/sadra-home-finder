@@ -45,7 +45,6 @@ const ALIASES: Record<string, keyof OcrResult> = {
 };
 
 const NUMBER_KEYS = new Set([
-
   "file_code",
   "area",
   "price",
@@ -55,25 +54,20 @@ const NUMBER_KEYS = new Set([
   "floor",
   "total_floors",
   "building_age",
-
 ]);
 const BOOL_KEYS = new Set(["parking", "elevator", "storage"]);
 
 function toAsciiDigits(value: string): string {
   return value
-    .replace(/[۰-۹]/g, (digit) =>
-      String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
-    )
-    .replace(/[٠-٩]/g, (digit) =>
-      String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))
-    );
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
 }
 
 function numericValue(value: unknown): number {
   const normalized = toAsciiDigits(String(value))
     .replace(/[٬،,]/g, "")
     .replace(/٫/g, ".")
-    .replace(/[^\d.\-]/g, "");
+    .replace(/[^\d.-]/g, "");
 
   return Number(normalized);
 }
@@ -125,15 +119,21 @@ function parseModelJson(content: string): Record<string, unknown> {
   if (content.length > 1024 * 1024) {
     throw new OcrProxyError("invalid_model_output", "پاسخ مدل بیش از حد مجاز است", 502);
   }
-  const cleaned = content.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const cleaned = content
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
   let parsed: unknown;
   try {
     parsed = JSON.parse(cleaned);
   } catch {
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (!match) throw new OcrProxyError("invalid_model_output", "پاسخ مدل JSON معتبر نیست", 502);
-    try { parsed = JSON.parse(match[0]); }
-    catch { throw new OcrProxyError("invalid_model_output", "پاسخ مدل JSON معتبر نیست", 502); }
+    try {
+      parsed = JSON.parse(match[0]);
+    } catch {
+      throw new OcrProxyError("invalid_model_output", "پاسخ مدل JSON معتبر نیست", 502);
+    }
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new OcrProxyError("invalid_model_output", "ساختار پاسخ مدل معتبر نیست", 502);
@@ -162,7 +162,10 @@ export async function runLovableOcr(image: string): Promise<OcrResult> {
           {
             role: "user",
             content: [
-              { type: "text", text: `اطلاعات این فایل ملکی را استخراج کن. فقط JSON با این ساختار: ${JSON_SHAPE}` },
+              {
+                type: "text",
+                text: `اطلاعات این فایل ملکی را استخراج کن. فقط JSON با این ساختار: ${JSON_SHAPE}`,
+              },
               { type: "image_url", image_url: { url: image } },
             ],
           },
@@ -179,7 +182,12 @@ export async function runLovableOcr(image: string): Promise<OcrResult> {
   }
   if (response.status === 429) {
     const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
-    throw new OcrProxyError("rate_limited", "محدودیت نرخ درخواست OCR فعال شده است", 429, retryAfter);
+    throw new OcrProxyError(
+      "rate_limited",
+      "محدودیت نرخ درخواست OCR فعال شده است",
+      429,
+      retryAfter,
+    );
   }
   if (!response.ok) {
     throw new OcrProxyError("proxy_unavailable", "درگاه هوش مصنوعی پاسخ موفق نداد", 502);
@@ -187,7 +195,7 @@ export async function runLovableOcr(image: string): Promise<OcrResult> {
 
   let payload: unknown;
   try {
-       const reader = response.body?.getReader();
+    const reader = response.body?.getReader();
 
     if (!reader) {
       throw new Error("Response body is unavailable");
@@ -217,10 +225,34 @@ export async function runLovableOcr(image: string): Promise<OcrResult> {
   } catch {
     throw new OcrProxyError("invalid_model_output", "پاسخ درگاه معتبر نیست", 502);
   }
-  const content = (payload as { choices?: { message?: { content?: unknown } }[] })
-    .choices?.[0]?.message?.content;
-  if (typeof content !== "string") {
-    throw new OcrProxyError("invalid_model_output", "متن پاسخ مدل موجود نیست", 502);
+  const rawContent = (
+    payload as {
+      choices?: { message?: { content?: unknown } }[];
+    }
+  ).choices?.[0]?.message?.content;
+
+  const content =
+    typeof rawContent === "string"
+      ? rawContent
+      : Array.isArray(rawContent)
+        ? rawContent
+            .map((part: unknown) => {
+              if (typeof part === "string") return part;
+              if (
+                part &&
+                typeof part === "object" &&
+                "text" in part &&
+                typeof part.text === "string"
+              ) {
+                return part.text;
+              }
+              return "";
+            })
+            .join("")
+        : "";
+
+  if (!content.trim()) {
+    throw new OcrProxyError("invalid_model_output", "Model returned no readable text", 502);
   }
   const normalized = normalize(parseModelJson(content));
   return validateOcrResult(normalized);
@@ -228,12 +260,35 @@ export async function runLovableOcr(image: string): Promise<OcrResult> {
 
 function validateOcrResult(value: OcrResult): OcrResult {
   const allowedKeys = new Set([
-    "file_code", "price_events", "title", "property_type", "transaction_type",
-    "city", "phase", "neighborhood", "street", "address", "land_text",
-    "land_category", "land_zone", "plot_number", "area", "price", "deposit",
-    "monthly_rent", "bedrooms", "floor", "total_floors", "building_age",
-    "parking", "elevator", "storage", "owner_name", "owner_phone",
-    "description", "notes",
+    "file_code",
+    "price_events",
+    "title",
+    "property_type",
+    "transaction_type",
+    "city",
+    "phase",
+    "neighborhood",
+    "street",
+    "address",
+    "land_text",
+    "land_category",
+    "land_zone",
+    "plot_number",
+    "area",
+    "price",
+    "deposit",
+    "monthly_rent",
+    "bedrooms",
+    "floor",
+    "total_floors",
+    "building_age",
+    "parking",
+    "elevator",
+    "storage",
+    "owner_name",
+    "owner_phone",
+    "description",
+    "notes",
   ]);
   for (const key of Object.keys(value)) {
     if (!allowedKeys.has(key)) delete (value as unknown as Record<string, unknown>)[key];
@@ -248,33 +303,54 @@ function validateOcrResult(value: OcrResult): OcrResult {
     delete value.transaction_type;
   }
 
-const numberFields = [
-  "file_code", "area", "price", "deposit", "monthly_rent", "bedrooms",
-  "floor", "total_floors", "building_age",
-] as const;
+  const numberFields = [
+    "file_code",
+    "area",
+    "price",
+    "deposit",
+    "monthly_rent",
+    "bedrooms",
+    "floor",
+    "total_floors",
+    "building_age",
+  ] as const;
 
-for (const key of numberFields) {
-  const field = value[key];
-  const allowsZero = key === "bedrooms" || key === "floor" || key === "building_age";
+  for (const key of numberFields) {
+    const field = value[key];
+    const allowsZero = key === "bedrooms" || key === "floor" || key === "building_age";
 
-  if (
-    field != null &&
-    (!Number.isFinite(field) || (allowsZero ? field < 0 : field <= 0))
-  ) {
-    delete value[key];
+    if (field != null && (!Number.isFinite(field) || (allowsZero ? field < 0 : field <= 0))) {
+      delete value[key];
+    }
   }
-}
 
-for (const key of ["file_code", "price", "deposit", "monthly_rent", "bedrooms", "floor", "total_floors", "building_age"] as const) {
-  const field = value[key];
-  if (field != null && (!Number.isSafeInteger(field) || (field < 0 || (field === 0 && key !== "bedrooms" && key !== "floor" && key !== "building_age")))) {
-    delete value[key];
+  for (const key of [
+    "file_code",
+    "price",
+    "deposit",
+    "monthly_rent",
+    "bedrooms",
+    "floor",
+    "total_floors",
+    "building_age",
+  ] as const) {
+    const field = value[key];
+    if (
+      field != null &&
+      (!Number.isSafeInteger(field) ||
+        field < 0 ||
+        (field === 0 && key !== "bedrooms" && key !== "floor" && key !== "building_age"))
+    ) {
+      delete value[key];
+    }
   }
-}
 
   if (value.price_events) {
     value.price_events = value.price_events
-      .filter((event) => event && (event.price == null || (Number.isFinite(event.price) && event.price > 0)))
+      .filter(
+        (event) =>
+          event && (event.price == null || (Number.isFinite(event.price) && event.price > 0)),
+      )
       .slice(0, 100);
     if (!value.price_events.length) delete value.price_events;
   }
