@@ -59,17 +59,40 @@ const NUMBER_KEYS = new Set([
 ]);
 const BOOL_KEYS = new Set(["parking", "elevator", "storage"]);
 
+function toAsciiDigits(value: string): string {
+  return value
+    .replace(/[۰-۹]/g, (digit) =>
+      String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
+    )
+    .replace(/[٠-٩]/g, (digit) =>
+      String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))
+    );
+}
+
+function numericValue(value: unknown): number {
+  const normalized = toAsciiDigits(String(value))
+    .replace(/[٬،,]/g, "")
+    .replace(/٫/g, ".")
+    .replace(/[^\d.\-]/g, "");
+
+  return Number(normalized);
+}
+
 function normalize(raw: Record<string, unknown>): OcrResult {
   const out: Record<string, unknown> = {};
+
   for (const [rawKey, value] of Object.entries(raw)) {
     const key = (ALIASES[rawKey] ?? rawKey) as string;
+
     if (value === null || value === undefined || value === "") continue;
+
     if (key === "price_events") {
       if (Array.isArray(value)) {
         const events = value
           .map((item) => {
             const row = (item ?? {}) as Record<string, unknown>;
-            const price = Number(String(row["price"] ?? "").replace(/[^\d.]/g, ""));
+            const price = numericValue(row["price"] ?? "");
+
             return {
               date: typeof row["date"] === "string" ? row["date"] : null,
               price: Number.isFinite(price) && price > 0 ? price : null,
@@ -77,12 +100,16 @@ function normalize(raw: Record<string, unknown>): OcrResult {
             };
           })
           .filter((item) => item.price !== null);
+
         if (events.length) out[key] = events;
       }
-} else if (NUMBER_KEYS.has(key)) {
-  const n = Number(String(value).replace(/[^\d.]/g, ""));
-  const zeroAllowed = ["bedrooms", "floor", "building_age"].includes(key);
-  if (Number.isFinite(n) && (n > 0 || (zeroAllowed && n === 0))) out[key] = n;
+    } else if (NUMBER_KEYS.has(key)) {
+      const n = numericValue(value);
+      const zeroAllowed = ["bedrooms", "floor", "building_age"].includes(key);
+
+      if (Number.isFinite(n) && (n > 0 || (zeroAllowed && n === 0))) {
+        out[key] = n;
+      }
     } else if (BOOL_KEYS.has(key)) {
       if (value === true || value === "true" || value === "دارد") out[key] = true;
       else if (value === false || value === "false" || value === "ندارد") out[key] = false;
@@ -90,6 +117,7 @@ function normalize(raw: Record<string, unknown>): OcrResult {
       out[key] = typeof value === "string" ? value.trim() : value;
     }
   }
+
   return out as OcrResult;
 }
 
@@ -159,15 +187,36 @@ export async function runLovableOcr(image: string): Promise<OcrResult> {
 
   let payload: unknown;
   try {
-    const raw = await response.text();
-    if (raw.length > 2 * 1024 * 1024) {
-      throw new Error("response too large");
+       const reader = response.body?.getReader();
+
+    if (!reader) {
+      throw new Error("Response body is unavailable");
     }
+
+    const decoder = new TextDecoder();
+    let raw = "";
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      totalBytes += value.byteLength;
+
+      if (totalBytes > 2 * 1024 * 1024) {
+        await reader.cancel();
+        throw new Error("response too large");
+      }
+
+      raw += decoder.decode(value, { stream: true });
+    }
+
+    raw += decoder.decode();
     payload = JSON.parse(raw);
   } catch {
     throw new OcrProxyError("invalid_model_output", "پاسخ درگاه معتبر نیست", 502);
   }
-
   const content = (payload as { choices?: { message?: { content?: unknown } }[] })
     .choices?.[0]?.message?.content;
   if (typeof content !== "string") {
