@@ -6,8 +6,8 @@
  *   - `runBulkImportWorker` (manager-facing, auth + admin check)
  *   - `/api/public/hooks/bulk-import-worker` (scheduler, shared-secret check)
  *
- * It only drives the queue: claim → fetch image from storage → existing OCR
- * engine → existing matching core → persist result → release lease. It never
+ * It only drives the queue: claim -> fetch image from storage -> existing OCR
+ * engine -> existing matching core -> persist result -> release lease. It never
  * executes a manager decision (register/connect/defer).
  */
 
@@ -26,14 +26,14 @@ export interface WorkerReport {
   needsReview: number;
   manual: number;
   failed: number;
-  /** No claimable item left — the caller can stop polling. */
+  /** No claimable item left - the caller can stop polling. */
   idle: boolean;
   paused?: boolean;
   pauseReason?: "billing_unavailable";
 }
 
 function backoffAt(retry: number): string {
-  const minutes = Math.min(30, 2 ** retry); // 1, 2, 4, 8 … minutes
+  const minutes = Math.min(30, 2 ** retry); // 1, 2, 4, 8 ... minutes
   return new Date(Date.now() + minutes * 60_000).toISOString();
 }
 
@@ -64,7 +64,7 @@ export async function processBulkImportQueue(limit: number): Promise<WorkerRepor
   const { findOcrCandidatesWith } = await import("@/lib/ocr-match-core");
 
   const worker = `worker-${crypto.randomUUID()}`;
-  const paused = isOcrBillingPaused();
+  const paused = await isOcrBillingPaused();
   const report: WorkerReport = {
     claimed: 0,
     processed: 0,
@@ -111,11 +111,12 @@ export async function processBulkImportQueue(limit: number): Promise<WorkerRepor
         continue;
       }
 
-      // One image at a time — the batch never lands in memory.
+      // One image at a time â€” the batch never lands in memory.
       const { data: file, error: downloadError } = await supabaseAdmin.storage
         .from("property-photos")
         .download(item.storage_path!);
-      if (downloadError || !file) throw new Error(downloadError?.message ?? "دانلود تصویر ناموفق بود");
+      if (downloadError || !file)
+        throw new Error(downloadError?.message ?? "Image download failed");
 
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
@@ -140,7 +141,7 @@ export async function processBulkImportQueue(limit: number): Promise<WorkerRepor
       const status = enough ? "needs_review" : "manual";
 
       // Same matching logic as the browser (shared core, narrow indexed
-      // lookups only). Nothing is merged or registered here — the candidates
+      // lookups only). Nothing is merged or registered here â€” the candidates
       // are stored for the existing review dialog to decide on later.
       let matching: {
         candidates: {
@@ -275,7 +276,7 @@ export async function processBulkImportQueue(limit: number): Promise<WorkerRepor
       .update({
         status: (pending ?? 0) > 0 ? "active" : "done",
         last_processed_at: new Date().toISOString(),
-        error_message: (failedCount ?? 0) > 0 ? `${failedCount} مورد با خطا` : null,
+        error_message: (failedCount ?? 0) > 0 ? `${failedCount} items failed` : null,
       })
       .eq("id", batchId);
   }
