@@ -69,7 +69,11 @@ import {
   type ServerMatchItem,
   type ServerStatus,
 } from "@/lib/bulk-queue";
-import { extractPropertyFromImage, type OcrResult } from "@/lib/ocr.functions";
+import {
+  extractPropertyFromImage,
+  resumeOcrAfterBilling,
+  type OcrResult,
+} from "@/lib/ocr.functions";
 import { findOcrCandidates } from "@/lib/ocr-match";
 import { fileCodeText } from "@/lib/properties";
 
@@ -160,6 +164,7 @@ function BatchImport({ userId }: { userId: string }) {
   const [dragging, setDragging] = useState(false);
   /* --- optional server queue (additive; the device queue stays the fallback) --- */
   const runWorker = useServerFn(runBulkImportWorker);
+  const resumeOcr = useServerFn(resumeOcrAfterBilling);
   const runDecisions = useServerFn(executeBulkImportDecisions);
   const [serverBatchId, setServerBatchId] = useState<string | null>(null);
   const [serverStats, setServerStats] = useState<Record<ServerStatus, number> | null>(null);
@@ -502,6 +507,19 @@ function BatchImport({ userId }: { userId: string }) {
     }
   }
 
+  async function resumeServerOcr() {
+    setServerBusy(true);
+    try {
+      await resumeOcr();
+      toast.success("توقف OCR برداشته شد؛ فقط در صورت اطمینان از موجودی اعتبار ادامه دهید");
+    } catch (error) {
+      console.error(error);
+      toast.error("ازسرگیری OCR ناموفق بود");
+    } finally {
+      setServerBusy(false);
+    }
+  }
+
   async function runServerWorker() {
     if (!serverBatchId) return;
     setServerBusy(true);
@@ -509,11 +527,15 @@ function BatchImport({ userId }: { userId: string }) {
       const report = await runWorker({ data: { batchId: serverBatchId, limit: 3 } });
       setServerStats(await serverCounts(serverBatchId));
       setServerMatches(await serverMatchingResults(serverBatchId));
-      toast.success(
-        report.idle
-          ? "موردی برای پردازش سروری باقی نمانده است"
-          : `${faDigits(report.processed)} مورد روی سرور پردازش شد`,
-      );
+      if (report.paused) {
+        toast.error("پردازش OCR به‌دلیل اتمام اعتبار متوقف شد؛ هیچ سرویس جایگزینی استفاده نمی‌شود");
+      } else {
+        toast.success(
+          report.idle
+            ? "موردی برای پردازش سروری باقی نمانده است"
+            : `${faDigits(report.processed)} مورد روی سرور پردازش شد`,
+        );
+      }
     } catch (error) {
       console.error(error);
       toast.error("پردازش سروری ناموفق بود؛ می‌توانید از پردازش همین دستگاه استفاده کنید");
@@ -871,6 +893,16 @@ function BatchImport({ userId }: { userId: string }) {
             >
               <Play className="size-4" />
               پردازش سروری
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={serverBusy}
+              onClick={() => void resumeServerOcr()}
+            >
+              <RefreshCw className="size-4" />
+              ازسرگیری OCR پس از تأیید اعتبار
             </Button>
             <Button
               type="button"
