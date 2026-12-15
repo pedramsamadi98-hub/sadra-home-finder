@@ -35,8 +35,8 @@ export async function extractFromImageDataUrl(image: string): Promise<OcrResult>
   }
   let raw: unknown;
   try { raw = await response.json(); } catch { throw new OcrProxyError("invalid_output", 502); }
-  if (!raw || typeof raw !== "object" || !("data" in raw)) throw new OcrProxyError("invalid_output", 502);
-  const result = ocrOutputSchema.safeParse(raw.data);
+  if (!raw || typeof raw !== "object" || !("result" in raw)) throw new OcrProxyError("invalid_output", 502);
+  const result = ocrOutputSchema.safeParse((raw as { result: unknown }).result);
   if (!result.success) throw new OcrProxyError("invalid_output", 502);
   return result.data;
 }

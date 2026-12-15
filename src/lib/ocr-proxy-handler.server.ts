@@ -61,7 +61,7 @@ export function createOcrProxyHandler(deps: Dependencies) {
       if (!parsed.success) return json({ error: "invalid_request" }, 400);
       const result = ocrOutputSchema.safeParse(await deps.extract(parsed.data.image));
       if (!result.success) throw new OcrProxyError("invalid_output", 502);
-      return json({ data: result.data });
+      return json({ result: result.data });
     } catch (error) {
       if (error instanceof OcrProxyError) return json({ error: error.code }, error.status, error.retryAfter);
       // Never serialize provider errors, bodies, headers, images or secrets.
